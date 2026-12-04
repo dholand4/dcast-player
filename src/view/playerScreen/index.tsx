@@ -166,6 +166,17 @@ const CAST_NEXT_ADVANCE_BEFORE_END_S = 10;
 const CAST_UNSUPPORTED_MESSAGE =
   'O Chromecast não conseguiu reproduzir este vídeo. Alguns filmes e episódios vêm com áudio 5.1 ou vídeo HEVC, que ele não toca. Assista no celular ou tente outra versão do título, se houver.';
 
+// Na Web cada tela de player só pode mexer no próprio <video>: ao trocar de episódio a tela
+// nova monta antes de a antiga desmontar, e a limpeza da antiga apagava o src do vídeo novo
+function getOwnVideoEls(container: HTMLElement | null): HTMLVideoElement[] {
+  if (Platform.OS !== 'web' || !container || typeof container.querySelectorAll !== 'function') return [];
+  return Array.from(container.querySelectorAll('video'));
+}
+
+function getOwnVideoEl(container: HTMLElement | null): HTMLVideoElement | null {
+  return getOwnVideoEls(container)[0] ?? null;
+}
+
 function describeCastFailure(err?: unknown): string {
   if (err instanceof Error && err.message.includes('Nenhum dispositivo')) {
     return 'O app perdeu a conexão com o Chromecast. Desconecte e conecte de novo.';
@@ -351,6 +362,11 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
 
   // Picture-in-Picture do sistema no Android (celular/tablet; TVs não suportam)
   const videoViewRef = useRef<VideoView>(null);
+  // Não zera ao desmontar: a limpeza final ainda precisa achar o <video> desta tela
+  const videoContainerRef = useRef<HTMLElement | null>(null);
+  const setVideoContainerRef = useCallback((node: any) => {
+    if (node) videoContainerRef.current = node;
+  }, []);
   const canUseSystemPip = Platform.OS === 'android' && !Platform.isTV;
   const [isInPip, setIsInPip] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
@@ -586,7 +602,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       }
 
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
-        const videoEls = document.querySelectorAll('video');
+        const videoEls = getOwnVideoEls(videoContainerRef.current);
         videoEls.forEach((v) => {
           try {
             v.volume = clamped;
@@ -618,7 +634,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       // ignore
     }
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      const videoEls = document.querySelectorAll('video');
+      const videoEls = getOwnVideoEls(videoContainerRef.current);
       videoEls.forEach((v) => {
         try {
           v.muted = nextMuted;
@@ -931,7 +947,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       try {
         player.playbackRate = speed;
         if (Platform.OS === 'web' && typeof document !== 'undefined') {
-          const videoEl = document.querySelector('video');
+          const videoEl = getOwnVideoEl(videoContainerRef.current);
           if (videoEl) {
             videoEl.playbackRate = speed;
           }
@@ -987,7 +1003,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const handleTogglePip = useCallback(async () => {
     resetHideTimer();
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      const videoEl = document.querySelector('video') as any;
+      const videoEl = getOwnVideoEl(videoContainerRef.current) as any;
       if (videoEl) {
         try {
           if (document.pictureInPictureElement) {
@@ -1061,7 +1077,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     };
 
     const checkAndPrepareWebVideo = () => {
-      const videoEl = document.querySelector('video');
+      const videoEl = getOwnVideoEl(videoContainerRef.current);
       if (!videoEl) return;
 
       if (videoEl !== registeredVideo) {
@@ -1133,7 +1149,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     let isCancelled = false;
 
     const attachHls = () => {
-      const videoEl = document.querySelector('video');
+      const videoEl = getOwnVideoEl(videoContainerRef.current);
       if (!videoEl) {
         if (!isCancelled) {
           pollTimer = setTimeout(attachHls, 200);
@@ -1252,7 +1268,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       }
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
         try {
-          const videoEls = document.querySelectorAll('video');
+          const videoEls = getOwnVideoEls(videoContainerRef.current);
           videoEls.forEach((el) => {
             try {
               el.pause();
@@ -1279,7 +1295,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       }
       try {
         if (typeof document !== 'undefined') {
-          const videoEls = document.querySelectorAll('video');
+          const videoEls = getOwnVideoEls(videoContainerRef.current);
           videoEls.forEach((el) => {
             try {
               el.pause();
@@ -1368,7 +1384,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         );
 
         if (Platform.OS === 'web' && typeof document !== 'undefined') {
-          const videoEl = document.querySelector('video');
+          const videoEl = getOwnVideoEl(videoContainerRef.current);
           const isLiveOrHls = type === 'live' || currentStreamUrl.includes('.m3u8');
 
           if (isLiveOrHls) {
@@ -2101,7 +2117,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       // Se for Web, silencia e pausa qualquer elemento <video> nativo da página
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
         try {
-          const videoEls = document.querySelectorAll('video');
+          const videoEls = getOwnVideoEls(videoContainerRef.current);
           videoEls.forEach((v) => {
             v.pause();
             v.muted = true;
@@ -2214,7 +2230,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     // Se estiver no Chrome/Web reproduzindo vídeo local, descolar para Picture-in-Picture flutuante
     if (Platform.OS === 'web' && !isCasting && typeof document !== 'undefined') {
       try {
-        const videoEl = document.querySelector('video') as HTMLVideoElement | null;
+        const videoEl = getOwnVideoEl(videoContainerRef.current) as HTMLVideoElement | null;
         if (
           videoEl &&
           document.pictureInPictureEnabled &&
@@ -2813,6 +2829,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     <Container testID="local-player-screen" showControls={showControls}>
       <StatusBar hidden={true} animated={true} hideTransitionAnimation="fade" style="light" />
       <VideoWrapper
+        ref={setVideoContainerRef}
         {...({
           onPointerMove: () => {
             if (Platform.OS === 'web') resetHideTimer();
